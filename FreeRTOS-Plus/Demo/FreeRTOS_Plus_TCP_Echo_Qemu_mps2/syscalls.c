@@ -29,6 +29,19 @@ extern "C" {
 
 #include <sys/types.h>
 
+void uart_init( void );
+#ifndef __PICOLIBC__
+__attribute__( ( used ) ) int _fstat( int file );
+int _read( int file,
+           char * buf,
+           int len );
+int _write( int file,
+            char * buf,
+            int len );
+
+void * _sbrk( int incr );
+#endif
+
 typedef struct UART_t
 {
     volatile uint32_t DATA;
@@ -38,28 +51,45 @@ typedef struct UART_t
     volatile uint32_t BAUDDIV;
 } UART_t;
 
-#define UART0_ADDR           ( ( UART_t * ) ( 0x40004000 ) )
+#define UART0_ADDR         ( ( UART_t * ) ( 0x40004000 ) )
 #define UART_DR( baseaddr )    ( *( unsigned int * ) ( baseaddr ) )
 
-#define UART_STATE_TXFULL    ( 1 << 0 )
-#define UART_CTRL_TX_EN      ( 1 << 0 )
-#define UART_CTRL_RX_EN      ( 1 << 1 )
+#define UART_CTRL_TX_EN    ( 1 << 0 )
 
 
+#ifndef __PICOLIBC__
 extern unsigned long _heap_bottom;
 extern unsigned long _heap_top;
-extern unsigned long g_ulBase;
 
-static void * heap_end = 0;
+static char * heap_end = ( char * ) &_heap_bottom;
+#endif
 
 /**
  * @brief initializes the UART emulated hardware
  */
-void uart_init()
+void uart_init( void )
 {
     UART0_ADDR->BAUDDIV = 16;
     UART0_ADDR->CTRL = UART_CTRL_TX_EN;
 }
+
+#ifdef __PICOLIBC__
+
+#include <stdio.h>
+
+int
+_uart_putc(char c, FILE *file)
+{
+    ( void ) file;
+
+    UART_DR( UART0_ADDR ) = c;
+    return (unsigned char) c;
+}
+
+static FILE __stdio = FDEV_SETUP_STREAM(_uart_putc, NULL, NULL, _FDEV_SETUP_WRITE);
+__attribute__( ( used ) ) FILE *const stdout = &__stdio;
+
+#else
 
 /**
  * @brief not used anywhere in the code
@@ -68,6 +98,7 @@ void uart_init()
  */
 int _fstat( int file )
 {
+    ( void ) file;
     return 0;
 }
 
@@ -80,6 +111,9 @@ int _read( int file,
            char * buf,
            int len )
 {
+    ( void ) file;
+    ( void ) buf;
+    ( void ) len;
     return -1;
 }
 
@@ -97,6 +131,8 @@ int _write( int file,
 {
     int todo;
 
+    ( void ) file;
+
     for( todo = 0; todo < len; todo++ )
     {
         UART_DR( UART0_ADDR ) = *buf++;
@@ -113,16 +149,9 @@ int _write( int file,
  */
 void * _sbrk( int incr )
 {
-    char * prev_heap_end;
+    void * prev_heap_end = heap_end;
 
-    if( heap_end == 0 )
-    {
-        heap_end = ( void * ) &_heap_bottom;
-    }
-
-    prev_heap_end = heap_end;
-
-    if( ( heap_end + incr ) > ( void * ) &_heap_top )
+    if( ( heap_end + incr ) > ( char * ) &_heap_top )
     {
         return ( void * ) -1;
     }
@@ -131,6 +160,7 @@ void * _sbrk( int incr )
 
     return prev_heap_end;
 }
+#endif
 
 #ifdef __cplusplus
 }
